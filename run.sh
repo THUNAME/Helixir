@@ -5,9 +5,11 @@ INTERFACE_NAME=""
 SOURCE_MAC=""
 SOURCE_IP=""
 GATEWAY_MAC=""
-INPUT_FILENAME="input/Hitlist_prefixes.txt"
+# INPUT_FILENAME="input/Hitlist_prefixes.txt"
+INPUT_FILENAME="input/BGP_prefixes.txt"
 OUTPUT_DIR="output"
-OUTPUT_FILENAME="$OUTPUT_DIR/$(date +'%Y%m%d_%H%M%S').log"
+# OUTPUT_FILENAME="$OUTPUT_DIR/$(date +'%Y%m%d_%H%M%S').log"
+OUTPUT_FILENAME="$OUTPUT_DIR/BGP.log"
 
 # Ensure the output directory exists
 if [ ! -d "$OUTPUT_DIR" ]; then
@@ -22,5 +24,13 @@ if [ ! -f "bin/main" ]; then
 fi
 
 # Run the program
+echo "Running the program..."
+sudo bin/main "$INTERFACE_NAME" "$SOURCE_MAC" "$SOURCE_IP" "$GATEWAY_MAC" "$INPUT_FILENAME" "$OUTPUT_FILENAME"
+
+
+INPUT_FILENAME="input/Hitlist_prefixes.txt"
+OUTPUT_DIR="output"
+# OUTPUT_FILENAME="$OUTPUT_DIR/$(date +'%Y%m%d_%H%M%S').log"
+OUTPUT_FILENAME="$OUTPUT_DIR/Hitlist.log"
 echo "Running the program..."
 sudo bin/main "$INTERFACE_NAME" "$SOURCE_MAC" "$SOURCE_IP" "$GATEWAY_MAC" "$INPUT_FILENAME" "$OUTPUT_FILENAME"

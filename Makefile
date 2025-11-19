@@ -1,5 +1,5 @@
 CC = gcc
-CFLAGS = -lm -lpthread -mcmodel=medium -fPIC
+CFLAGS = -lm -lpthread -mcmodel=medium -fPIC -O3 -march=native
 SRC = src/config.c src/main.c src/hash.c src/construct.c src/sample.c src/parser.c
 BIN_DIR = bin
 TARGET = $(BIN_DIR)/main

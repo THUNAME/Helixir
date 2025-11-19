@@ -15,3 +15,4 @@ char *source_ip;
 char *gateway_mac;
 char* input_filename;
 char* output_filename;
+double alpha = 0.5;

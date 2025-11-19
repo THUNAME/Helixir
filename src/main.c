@@ -68,6 +68,7 @@ void Scan(uint64_t step) {
 
         // Increment the sent packet count for the selected prefix
         prefix_table[index].sent_packets++;
+        prefix_table[index].sent_packets_this_round++;
     }
 }
 
@@ -144,7 +145,11 @@ void* Recv(void* arg) {
             // Verify the router IP address is different from the destination IP address
             uint32_t checksum_target = murmur3(target_ip.s6_addr, 12, 0x11112222);
             uint32_t checksum_router = murmur3(router_ip.s6_addr, 12, 0x11112222);
-            if (checksum_target == checksum_router) continue;
+            if (checksum_target == checksum_router) 
+            {
+                // fprintf(output_file, "%lu %s %s\n", prefix_index, router_ip_str, target_ip_str);
+                continue;
+            }
 
             // Apply Bloom filter to avoid duplicate entries
             uint32_t bloom_index_1 = murmur3(buffer + 22, 16, 0x12345678);
@@ -160,10 +165,12 @@ void* Recv(void* arg) {
 
             // Increase packet reception count for the prefix
             __sync_add_and_fetch(&prefix_table[prefix_index].received_packets, 1);
+            __sync_add_and_fetch(&prefix_table[prefix_index].received_packets_this_round, 1);
 
             uint8_t hop_limit = status_code & 0xFF;
 
             // Write the discovered router interface information to file
+            
             fprintf(output_file, "%lu %d %s %s\n", prefix_index, hop_limit, router_ip_str, target_ip_str);
             total_hits++;
 
@@ -175,6 +182,14 @@ void* Recv(void* arg) {
 }
 
 int main(int argc, char *argv[]) {
+    struct timespec start_time, end_time;
+    double elapsed_sec;
+    int hours, minutes;
+    double seconds;
+
+    clock_gettime(CLOCK_MONOTONIC, &start_time);
+
+
     // Check if the correct number of arguments is provided
     if (argc != 7) {
         printf("Usage: %s <source_mac> <source_ip> <gateway_mac> <input_filename> <output_filename>\n", argv[0]);
@@ -235,11 +250,34 @@ int main(int argc, char *argv[]) {
     pthread_t recv_thread;
     pthread_create(&recv_thread, NULL, Recv, NULL);
 
-    uint64_t step_size = 1e6;
+    uint64_t step_size = 1e7;
     uint64_t total_sent = 0;
     uint64_t budget_limit = 1e8;
 
+    uint64_t next_threshold = 1e7;  // 10MB
+
     while (total_sent < budget_limit) {
+
+    if (total_sent >= next_threshold)
+    {
+        // 计算耗时
+        clock_gettime(CLOCK_MONOTONIC, &end_time);
+        elapsed_sec = (end_time.tv_sec - start_time.tv_sec) +
+                    (end_time.tv_nsec - start_time.tv_nsec) / 1.0e9;
+                    
+        hours = (int)(elapsed_sec / 3600);
+        minutes = (int)((elapsed_sec - hours * 3600) / 60);
+        seconds = elapsed_sec - hours * 3600 - minutes * 60;
+
+        // 输出时带上当前达到的阈值（单位转换为MB，更直观）
+        printf("Send %.0ld; Time: %dh %dm %.2fs\n", 
+            next_threshold,  // 转换为MB显示
+            hours, minutes, seconds);
+
+        // 阈值增加10M，为下一次触发做准备
+        next_threshold += 1e7;
+    }
+
         step_size = is_first_round ? 1e7 : 1e6;
         uint64_t allocated_packets = 0;
         double total_weight = 0;
@@ -247,12 +285,48 @@ int main(int argc, char *argv[]) {
 
         // Compute weights for each prefix based on success ratio and exploration factor
         for (int index = 0; index < prefix_table_size; index++) {
-            double success_ratio = (prefix_table[index].received_packets / log(prefix_table[index].sent_packets + 10));
-            double exploitation = success_ratio;
-            double exploration = 100 * (1 / (prefix_table[index].sent_packets + 1)); // UCB exploration factor
+            // double success_ratio = (prefix_table[index].received_packets / log(prefix_table[index].sent_packets + 10));
+            // double exploitation = success_ratio;
+            // double exploration = 100 * (1 / (prefix_table[index].sent_packets + 1)); // UCB exploration factor
+            // prefix_table[index].weight = exploitation + exploration;
+            // total_weight += prefix_table[index].weight;
+            
+            
+          
+
+
+            // 计算当前轮即时命中率（或 success_ratio）
+            double current_ratio = prefix_table[index].received_packets_this_round / log(prefix_table[index].sent_packets_this_round + 10);
+            // double alpha0=0.05, eta=1.0, alpha_min=0.02, alpha_max=0.7;
+            double alpha0=0.1, eta=1.0, alpha_min=0.01, alpha_max=1;
+            double diff = fabs(current_ratio - prefix_table[index].ema_success_ratio);
+            alpha = alpha0 + eta * diff;
+            // printf("alpha: %lf    %lf  \n", alpha, prefix_table[index].ema_success_ratio);
+            if (alpha < alpha_min) alpha = alpha_min;
+            if (alpha > alpha_max) alpha = alpha_max;
+
+            // 如果是第一次（还没有EMA），初始化为当前值
+            if (is_first_round)
+                prefix_table[index].ema_success_ratio = current_ratio;
+            else
+                prefix_table[index].ema_success_ratio =
+                    alpha * current_ratio + (1 - alpha) * prefix_table[index].ema_success_ratio;
+
+            // exploitation 使用平滑后的 EMA 值
+            double exploitation = prefix_table[index].ema_success_ratio;
+
+            // exploration 仍然使用 sent_packets 的 UCB 惩罚项
+            double exploration = 0;
+
+            // 最终权重
             prefix_table[index].weight = exploitation + exploration;
             total_weight += prefix_table[index].weight;
+
+
+            prefix_table[index].sent_packets_this_round = 0;
+            prefix_table[index].received_packets_this_round = 0;
         }
+        
 
 
         // Allocate probing budget based on calculated weights
@@ -286,5 +360,20 @@ int main(int argc, char *argv[]) {
     sleep(10);
     close(fd);
     free(bloom_filter);
+
+
+
+    
+    clock_gettime(CLOCK_MONOTONIC, &end_time);
+
+
+    elapsed_sec = (end_time.tv_sec - start_time.tv_sec) +
+                (end_time.tv_nsec - start_time.tv_nsec) / 1.0e9;
+                
+    hours = (int)(elapsed_sec / 3600);
+    minutes = (int)((elapsed_sec - hours * 3600) / 60);
+    seconds = elapsed_sec - hours * 3600 - minutes * 60;
+
+    printf("Loop execution time: %dh %dm %.2fs\n", hours, minutes, seconds);
     return 0;
 }

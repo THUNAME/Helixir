@@ -26,6 +26,11 @@ typedef struct {
     uint64_t sent_packets;
     uint64_t prefix_length;
 
+    uint64_t sent_packets_this_round;
+    uint64_t received_packets_this_round;
+
+    double ema_success_ratio;
+
     double weight;
     double alpha_param[255];
     double beta_param[255];
@@ -51,4 +56,5 @@ extern char *source_ip;
 extern char *gateway_mac;
 extern char* input_filename;
 extern char* output_filename;
+extern double alpha;
 #endif

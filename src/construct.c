@@ -34,6 +34,7 @@ void constructICMPv6Packet(struct ethhdr *eth_hdr, struct ip6_hdr *ip6_hdr, stru
     ip6_hdr->ip6_plen = htons(sizeof(struct icmp6_hdr)); // Payload length
     ip6_hdr->ip6_nxt = IPPROTO_ICMPV6; // Next header (ICMPv6)
 
+    // ip6_hdr->ip6_hlim = rand() % 256;
     if (is_first_round || (tPCS->received_packets) <= 1) ip6_hdr->ip6_hlim = rand() % 256;
     else ip6_hdr->ip6_hlim = select_next_hoplimit(index);
 
